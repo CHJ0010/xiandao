@@ -48,8 +48,29 @@ function isValidPhone(p) { return /^1[3-9]\d{9}$/.test(String(p || '').trim()); 
 
 /* ===== 2. 会话与 API ===== */
 var TOKEN_KEY = 'xiandao.token';
+var API_KEY = 'xiandao.api';
 var TOKEN = '';
 try { TOKEN = localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { TOKEN = ''; }
+
+/* 后端地址：默认同源（node server/index.js 直接托管本页）；
+ * 静态托管（GitHub Pages / doubao.link）时用 ?api=https://你的后端 指向远程服务，
+ * 也可以提前写 window.XIANDAO_API = '...'。参数会记住，下次直接打开即可。 */
+var API_BASE = (function () {
+  var base = '';
+  try {
+    var q = new URLSearchParams(location.search).get('api');
+    if (q !== null) {
+      q = q.trim();
+      if (q) { localStorage.setItem(API_KEY, q); base = q; }
+      else { localStorage.removeItem(API_KEY); base = ''; }
+    } else if (window.XIANDAO_API) {
+      base = String(window.XIANDAO_API);
+    } else {
+      base = localStorage.getItem(API_KEY) || '';
+    }
+  } catch (e) { base = ''; }
+  return String(base || '').replace(/\/+$/, '');
+})();
 
 var DB = {
   v: 4, session: '', me: null, users: [], batches: [], products: [], orders: [],
@@ -73,13 +94,15 @@ async function api(path, options) {
   if (TOKEN) headers.authorization = 'Bearer ' + TOKEN;
   var res;
   try {
-    res = await fetch(path, {
+    res = await fetch(API_BASE + path, {
       method: opt.method || 'GET',
       headers: headers,
       body: opt.body ? JSON.stringify(opt.body) : undefined
     });
   } catch (e) {
-    throw apiError('连不上服务器，请确认后端已启动（node server/index.js）');
+    throw apiError(API_BASE
+      ? '连不上后端 ' + API_BASE + '，请确认服务在运行、且允许跨域访问'
+      : '本页未配置后端：本地请先 node server/index.js，或给链接加上 ?api=后端地址');
   }
   var payload = null;
   try { payload = await res.json(); } catch (e) { payload = null; }
