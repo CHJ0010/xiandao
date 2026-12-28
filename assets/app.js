@@ -1,4 +1,10 @@
-/* ===== 8. 弹层 ===== */
+'use strict';
+/* =============================================================================
+ * 鲜到 · 交互层（弹层 / 路由 / 事件 / 启动）
+ * 所有写操作都调用 server/ 的 REST 接口，成功后用返回的 state 重渲染。
+ * ========================================================================== */
+
+/* ===== 1. 弹层 ===== */
 function sheetWrap(inner, center) {
   return '<div class="sheet' + (center ? ' center' : '') + '">' + inner + '</div>';
 }
@@ -17,7 +23,7 @@ function modalProduct() {
     '<div class="pd-title"><div><h2>' + esc(p.name) + '</h2><p class="muted" style="margin-top:2px">' + esc(p.spec) + '</p></div><div class="price">' + money(p.price) + '<small>/' + p.unit + '</small></div></div>' +
     '<div class="pd-attrs"><span>剩余 ' + p.stock + ' ' + p.unit + '</span><span>每人限购 ' + p.limit + ' ' + p.unit + '</span><span>' + esc(p.origin) + '</span></div>' +
     '<p class="pd-desc">' + esc(p.desc) + '</p>' +
-    '<div class="card pad" style="margin-top:14px;background:var(--line-2);border:0;box-shadow:none"><div class="row between"><span class="tiny">到货时间</span><b style="font-size:13px">' + dt(b.arriveAt) + '</b></div><div class="row between" style="margin-top:4px"><span class="tiny">自提点</span><b style="font-size:13px">' + esc(b.points[0].name) + ' 等 ' + b.points.length + ' 个</b></div></div>' +
+    '<div class="card pad" style="margin-top:14px;background:var(--line-2);border:0;box-shadow:none"><div class="row between"><span class="tiny">到货时间</span><b style="font-size:13px">' + dt(b.arriveAt) + '</b></div><div class="row between" style="margin-top:4px"><span class="tiny">自提点</span><b style="font-size:13px">' + esc((b.points[0] || {}).name || '') + ' 等 ' + b.points.length + ' 个</b></div></div>' +
     '<div class="row between" style="margin-top:16px">' +
       '<div class="stepper"><button data-act="q-minus" ' + (q <= 1 ? 'disabled' : '') + '>−</button><span>' + q + '</span><button data-act="q-plus" ' + (q >= max ? 'disabled' : '') + '>+</button></div>' +
       '<button class="btn primary" data-act="add-cart" data-id="' + p.id + '">加入购物车 · ' + money2(p.price * q) + '</button>' +
@@ -44,16 +50,19 @@ function modalCart() {
   );
 }
 
-function modalRole() {
+function modalAccount() {
+  var u = me();
   return sheetWrap('' +
     '<button class="close" data-act="close-modal">✕</button>' +
     '<div class="grab"></div>' +
-    '<h2>切换身份</h2><p class="sub">演示用：两个角色权限相互隔离，团长端不含购物入口</p>' +
+    '<h2>账号</h2><p class="sub">当前：' + esc(u.name) + ' · ' + maskPhone(u.phone) + ' · ' + (u.role === 'leader' ? '团长' : '学生') + '</p>' +
     '<div class="radios" style="margin-top:16px">' +
-      '<button class="radio' + (me().role === 'student' ? ' on' : '') + '" data-act="set-role" data-id="u_stu"><span class="rk"></span><div><b>学生 · 林小满</b><span>浏览本期水果、下单支付、自提核销、取消与售后</span></div></button>' +
-      '<button class="radio' + (me().role === 'leader' ? ' on' : '') + '" data-act="set-role" data-id="u_lead"><span class="rk"></span><div><b>团长 · 苏晴</b><span>开团配置、商品库存、订单核销、售后处理、数据看板</span></div></button>' +
+      (u.role === 'leader'
+        ? '<button class="radio" data-act="quick-login" data-id="13800000002|林小满"><span class="rk"></span><div><b>切到学生 · 林小满</b><span>看学生端下单、取货码、取消与售后</span></div></button>'
+        : '<button class="radio" data-act="quick-login" data-id="13800000001|苏晴"><span class="rk"></span><div><b>切到团长 · 苏晴</b><span>开团配置、订单核销、售后台与数据看板</span></div></button>') +
     '</div>' +
-    '<p class="tiny" style="margin-top:12px">切换后演示数据保留在本机，刷新不丢失。</p>'
+    '<div class="sheet-actions"><button class="btn line" data-act="logout">退出登录</button><button class="btn primary" data-act="close-modal">继续逛逛</button></div>' +
+    '<p class="tiny" style="margin-top:10px">演示环境提供两个一键切换的账号；正式环境用手机号登录，账号角色由后台分配。</p>'
   );
 }
 
@@ -91,7 +100,7 @@ function modalSuccess() {
 
 function modalCancel() {
   var o = order(ui.modal.id);
-  var left = Math.max(0, 3 - me().cancelUsed);
+  var left = Math.max(0, 3 - (me().cancelUsed || 0));
   var reasons = ['行程变动，无法按时取货', '临时有事，改天再买', '拍错了 / 想换其他商品', '其他原因'];
   return sheetWrap('' +
     '<button class="close" data-act="close-modal">✕</button>' +
@@ -159,7 +168,7 @@ function modalOrderAdmin() {
   return sheetWrap('' +
     '<button class="close" data-act="close-modal">✕</button>' +
     '<div class="grab"></div>' +
-    '<h2>订单 ' + o.code + '</h2><p class="sub">' + esc(o.name) + ' · ' + o.phone + '</p>' +
+    '<h2>订单 ' + o.code + '</h2><p class="sub">' + esc(o.name) + ' · ' + maskPhone(o.phone) + '</p>' +
     '<div class="hr"></div>' +
     o.items.map(function (i) {
       return '<div class="sumline"><span>' + esc(i.name) + ' ×' + i.qty + '</span><span>' + money2(i.price * i.qty) + '</span></div>';
@@ -176,13 +185,14 @@ function modalOrderAdmin() {
 
 function renderModal() {
   var root = $('#modal-root');
+  if (!root) return;
   if (!ui.modal) { root.className = ''; root.innerHTML = ''; return; }
   root.className = 'on';
   var body = '';
   switch (ui.modal.type) {
     case 'product': body = modalProduct(); break;
     case 'cart': body = modalCart(); break;
-    case 'role': body = modalRole(); break;
+    case 'account': body = modalAccount(); break;
     case 'pay': body = modalPay(); break;
     case 'success': body = modalSuccess(); break;
     case 'cancel': body = modalCancel(); break;
@@ -196,21 +206,46 @@ function renderModal() {
 
 function toast(msg) {
   var root = $('#toast-root');
+  if (!root) return;
   var el = document.createElement('div');
   el.className = 'toast';
   el.textContent = msg;
   root.innerHTML = '';
   root.appendChild(el);
   clearTimeout(toast._t);
-  toast._t = setTimeout(function () { root.innerHTML = ''; }, 2200);
+  toast._t = setTimeout(function () { root.innerHTML = ''; }, 2400);
 }
 
-/* ===== 9. 渲染与事件 ===== */
+/* ===== 2. 路由与外壳 ===== */
 function parseRoute() {
   var h = (location.hash || '').replace(/^#\/?/, '');
   if (!h) h = me().role === 'leader' ? 'leader' : 'home';
   var seg = h.split('/');
   return { name: seg[0], param: seg[1] || '', path: h };
+}
+
+function renderLogin() {
+  var root = $('#app');
+  document.body.className = 'view-login';
+  root.innerHTML = '' +
+    '<div class="login-wrap">' +
+      '<div class="login-brand"><div class="logo">鲜</div><div><b>鲜到</b><span>宿舍楼下 · 鲜果直达</span></div></div>' +
+      '<div class="card pad">' +
+        '<h2 style="font-size:17px">手机号进入</h2>' +
+        '<p class="sub">用手机号识别身份，首次进入填姓名即完成注册。多人共用一个链接时，各自登录、各自下单。</p>' +
+        '<div class="field" style="margin-top:14px"><label>手机号</label><input id="login-phone" class="input" inputmode="numeric" maxlength="11" placeholder="11 位手机号" value="' + esc(ui.loginPhone || '') + '"></div>' +
+        '<div class="field"><label>姓名<span class="hint">首次进入时填写</span></label><input id="login-name" class="input" placeholder="如 王小明" value="' + esc(ui.loginName || '') + '"></div>' +
+        (ui.authErr ? '<div class="errmsg" style="margin-bottom:10px">' + esc(ui.authErr) + '</div>' : '') +
+        '<button class="btn primary block" style="margin-top:6px;height:48px" data-act="do-login">进入鲜到</button>' +
+      '</div>' +
+      '<div class="card pad" style="margin-top:12px">' +
+        '<div class="row between"><b style="font-size:13.5px">演示账号</b><span class="tiny">一键进入，数据在服务端共享</span></div>' +
+        '<div class="hr"></div>' +
+        '<button class="list-row" style="width:100%;padding:12px 0" data-act="quick-login" data-id="13800000002|林小满"><div class="grow" style="text-align:left"><b>学生 · 林小满</b><span>下单、取货码、取消与售后</span></div><span class="muted">›</span></button>' +
+        '<button class="list-row" style="width:100%;padding:12px 0" data-act="quick-login" data-id="13800000001|苏晴"><div class="grow" style="text-align:left"><b>团长 · 苏晴</b><span>开团、核销、售后与数据看板</span></div><span class="muted">›</span></button>' +
+      '</div>' +
+      '<p class="tiny" style="text-align:center;margin-top:16px">订单与库存保存在服务器，团长端看到的是所有人下的单</p>' +
+    '</div>';
 }
 
 function studentShell(content, route) {
@@ -224,17 +259,17 @@ function studentShell(content, route) {
     '<header class="topbar">' +
       '<div class="brand"><div class="logo">鲜</div><div class="brand-txt"><b>鲜到</b><span>宿舍楼下 · 鲜果直达</span></div></div>' +
       '<div class="spacer"></div>' +
-      '<button class="role-chip" data-act="switch-role"><i></i>学生</button>' +
+      '<button class="role-chip" data-act="open-account"><i></i>' + esc(me().name.slice(0, 1) || '我') + ' · 学生</button>' +
     '</header>' +
     '<main class="page' + (['checkout', 'order', 'orders', 'messages', 'me', 'rules'].indexOf(r) > -1 ? ' narrow' : '') + '">' + content + '</main>' +
     cartBar +
-    '<nav class="tabbar">' +
+    (r === 'checkout' ? '' : '<nav class="tabbar">' +
       tabs.map(function (t) {
         var on = r === t[0] || (t[0] === 'orders' && r === 'order') || (t[0] === 'me' && r === 'rules');
         return '<button class="' + (on ? 'on' : '') + '" data-act="go" data-to="' + t[0] + '"><em>' + t[2] + '</em>' + t[1] +
           (t[0] === 'messages' && unreadCount() ? '<span class="dot">' + unreadCount() + '</span>' : '') + '</button>';
       }).join('') +
-    '</nav>';
+    '</nav>');
 }
 
 function leaderShell(content, route) {
@@ -243,7 +278,7 @@ function leaderShell(content, route) {
     '<header class="topbar">' +
       '<div class="brand"><div class="logo">鲜</div><div class="brand-txt"><b>鲜到</b><span>团长工作台 · ' + esc(me().name) + '</span></div></div>' +
       '<div class="spacer"></div>' +
-      '<button class="role-chip" data-act="switch-role"><i></i>团长</button>' +
+      '<button class="role-chip" data-act="open-account"><i></i>团长</button>' +
     '</header>' +
     '<nav class="lnav">' + tabs.map(function (t) {
       return '<button class="' + (route.path === t[0] ? 'on' : '') + '" data-act="go" data-to="' + t[0] + '">' + t[1] + '</button>';
@@ -252,10 +287,10 @@ function leaderShell(content, route) {
 }
 
 function render() {
-  checkCutoff();
+  if (!hasToken()) { renderLogin(); return; }
   var route = parseRoute();
+  ui.route = route;
   var isLeaderRoute = route.name === 'leader';
-  // 权限隔离
   if (me().role === 'leader' && !isLeaderRoute) { location.hash = '#/leader'; return; }
   if (me().role === 'student' && isLeaderRoute) { location.hash = '#/home'; return; }
 
@@ -277,17 +312,18 @@ function render() {
   document.body.className = 'view-' + (me().role === 'leader' ? 'leader' : 'student');
   $('#app').innerHTML = me().role === 'leader' ? leaderShell(content, route) : studentShell(content, route);
   renderModal();
-  if (route.name === 'messages') {
-    var dirty = false;
-    DB.messages.forEach(function (m) { if (m.userId === me().id && !m.read) { m.read = true; dirty = true; } });
-    if (dirty) save();
+  if (route.name === 'messages' && unreadCount() > 0) {
+    api('/api/messages/read', { method: 'POST' }).then(function () { /* 静默 */ }).catch(function () { /* 忽略 */ });
   }
 }
 
 function go(to) {
   if (to === 'checkout') {
     if (!cartItems().length) { toast('购物车是空的'); return; }
-    ui.form = { name: me().name, phone: me().phone, mode: 'pickup', pointId: (currentBatch().points[0] || {}).id, address: '', note: '', err: {} };
+    ui.form = {
+      name: me().name, phone: me().phone, mode: 'pickup',
+      pointId: (currentBatch().points[0] || {}).id, address: '', note: '', err: {}
+    };
   }
   if (to === 'leader') ui.ledger = currentBatch().id;
   location.hash = '#/' + to;
@@ -296,10 +332,10 @@ function go(to) {
   window.scrollTo(0, 0);
 }
 
-/* 结算校验 */
+/* ===== 3. 写操作（全部走服务端） ===== */
 function validateAndPay() {
   var b = currentBatch(), f = ui.form, err = {};
-  if (b.status !== 'open') { toast('本期已截单，无法下单'); return; }
+  if (b.status !== 'open') { toast('本期已截单，无法下单'); return false; }
   if (!String(f.name || '').trim()) err.name = '请填写取货人姓名';
   if (!isValidPhone(f.phone)) err.phone = '请输入正确的 11 位手机号';
   if (f.mode === 'pickup' && !f.pointId) err.pointId = '请选择自提点';
@@ -307,118 +343,262 @@ function validateAndPay() {
     if (cartTotal() < b.threshold) err.mode = '未满 ' + money(b.threshold) + '，请选择自提';
     if (String(f.address || '').trim().length < 5) err.address = '请填写楼栋与房间号';
   }
-  var items = cartItems();
-  if (!items.length) { toast('购物车是空的'); return; }
-  items.forEach(function (it) {
+  cartItems().forEach(function (it) {
     if (it.qty > it.p.stock) err.stock = it.p.name + ' 库存不足，仅剩 ' + it.p.stock;
     if (usedQty(me().id, it.p.id) + it.qty > it.p.limit) err.limit = it.p.name + ' 每人限购 ' + it.p.limit + ' ' + it.p.unit;
   });
   f.err = err;
-  if (Object.keys(err).length) { render(); toast(Object.values(err)[0]); return; }
-  ui.modal = { type: 'pay' };
-  renderModal();
+  if (Object.keys(err).length) { render(); toast(Object.values(err)[0]); return false; }
+  return true;
 }
 
-function createOrder() {
-  var b = currentBatch(), f = ui.form, items = cartItems();
-  var amount = round2(items.reduce(function (a, it) { return a + it.p.price * it.qty; }, 0) + (f.mode === 'delivery' ? b.deliveryFee : 0));
-  var o = {
-    id: uid('o_'), code: newCode(b.id), batchId: b.id, userId: me().id,
-    name: String(f.name).trim(), phone: String(f.phone).trim(),
-    items: items.map(function (it) {
-      return { pid: it.p.id, name: it.p.name, spec: it.p.spec, price: it.p.price, qty: it.qty, emoji: it.p.emoji };
-    }),
-    amount: amount, mode: f.mode, pointId: f.mode === 'pickup' ? f.pointId : '',
-    address: f.mode === 'delivery' ? String(f.address).trim() : '',
-    note: String(f.note || '').trim(),
-    status: 'pending', createdAt: Date.now(), paidAt: Date.now(), pickedAt: null,
-    cancelReason: '', afterSale: null
-  };
-  items.forEach(function (it) { it.p.stock = Math.max(0, it.p.stock - it.qty); });
-  DB.orders.unshift(o);
-  DB.carts[me().id] = {};
-  pushMsg(me().id, 'order', '下单成功', '支付 ' + money2(amount) + '，取货码 ' + o.code + '。' + dt(b.arriveAt) + ' 到货后会再提醒你。');
-  log('创建订单', o.code + ' · ' + money2(amount));
-  save();
-  ui.modal = { type: 'success', id: o.id };
-  ui.form = null;
-  location.hash = '#/order/' + o.id;
-  render();
+async function placeOrder() {
+  var f = ui.form;
+  try {
+    var data = await api('/api/orders', {
+      method: 'POST',
+      body: {
+        items: cartItems().map(function (it) { return { pid: it.p.id, qty: it.qty }; }),
+        mode: f.mode, pointId: f.pointId, address: f.address, note: f.note, name: f.name
+      }
+    });
+    clearCart();
+    ui.form = null;
+    ui.modal = { type: 'success', id: data.orderId };
+    location.hash = '#/order/' + data.orderId;
+    render();
+    toast('支付成功，取货码 ' + data.code);
+  } catch (e) {
+    ui.modal = null;
+    render();
+    toast(e.message);
+    if (e.code === 'stock' || e.code === 'limit' || e.code === 'closed') refresh().then(render).catch(function () {});
+  }
 }
 
-function doCancel(id) {
-  var o = order(id), u = me();
-  if (!o || o.status !== 'pending') { toast('该订单不可取消'); return; }
-  if (u.cancelUsed >= 3) { toast('3 次取消机会已用完'); return; }
+async function doCancel(id) {
   var reason = (ui.cancelReason || '行程变动，无法按时取货') + (ui.cancelNote ? '：' + ui.cancelNote : '');
-  o.status = 'cancelled'; o.cancelAt = Date.now(); o.cancelReason = reason; o.refundedAt = Date.now();
-  o.items.forEach(function (i) { var p = product(i.pid); if (p) p.stock += i.qty; });
-  u.cancelUsed += 1;
-  pushMsg(u.id, 'cancel', '订单已取消，款项原路退回', '订单 ' + o.code + ' 已取消，' + money2(o.amount) + ' 将原路退回，剩余取消机会 ' + Math.max(0, 3 - u.cancelUsed) + ' 次。');
-  log('取消订单', o.code + ' · 原路退回 ' + money2(o.amount));
-  ui.modal = null; ui.cancelReason = ''; ui.cancelNote = '';
-  save(); render();
-  toast('已取消，' + money2(o.amount) + ' 原路退回');
+  try {
+    var data = await api('/api/orders/' + id + '/cancel', { method: 'POST', body: { reason: reason } });
+    ui.modal = null; ui.cancelReason = ''; ui.cancelNote = '';
+    render();
+    toast('已取消，款项原路退回，剩余 ' + data.left + ' 次机会');
+  } catch (e) { toast(e.message); }
 }
 
-function doAfterSale(id) {
-  var o = order(id);
-  if (!o) return;
+async function doAfterSale(id) {
   var desc = String(ui.asDesc || '').trim();
   if (desc.length < 4) { toast('请补充问题描述（至少 4 个字）'); return; }
-  o.afterSale = { status: 'pending', type: ui.asType, desc: desc, at: Date.now(), reply: '' };
-  pushMsg(me().id, 'aftersale', '售后已提交', '订单 ' + o.code + ' 的「' + ui.asType + '」售后已提交，团长会在 24 小时内处理。');
-  pushMsg(batch(o.batchId).leaderId, 'aftersale', '收到新的售后申请', o.name + ' 对订单 ' + o.code + ' 提交了「' + ui.asType + '」售后。');
-  log('提交售后', o.code + ' · ' + ui.asType);
-  ui.modal = null; ui.asDesc = '';
-  save(); render();
-  toast('售后已提交，等待团长处理');
+  try {
+    await api('/api/orders/' + id + '/aftersale', { method: 'POST', body: { type: ui.asType, desc: desc } });
+    ui.modal = null; ui.asDesc = '';
+    render();
+    toast('售后已提交，等待团长处理');
+  } catch (e) { toast(e.message); }
 }
 
-function doVerify(id) {
-  var o = order(id);
-  if (!o) { ui.verifyMsg = '没有找到这个取货码'; ui.verifyOk = false; render(); return; }
-  if (o.status === 'picked') { ui.verifyMsg = '该订单已于 ' + dt(o.pickedAt) + ' 核销'; ui.verifyOk = false; render(); return; }
-  if (o.status === 'cancelled') { ui.verifyMsg = '该订单已取消，不能核销'; ui.verifyOk = false; render(); return; }
-  if (o.status !== 'pending') { ui.verifyMsg = '订单状态异常，无法核销'; ui.verifyOk = false; render(); return; }
-  o.status = 'picked'; o.pickedAt = Date.now();
-  pushMsg(o.userId, 'order', '取货成功', '订单 ' + o.code + ' 已核销，感谢参与本期团购。');
-  log('核销取货码', o.code + ' · ' + o.name);
-  ui.verifyMsg = '核销成功：' + o.name + ' · ' + o.code + ' · ' + money2(o.amount);
-  ui.verifyOk = true; ui.verifyCode = '';
-  save(); render();
-  toast('核销成功');
+async function doVerify(orderId) {
+  try {
+    await api('/api/orders/' + orderId + '/verify', { method: 'POST', body: {} });
+    ui.verifyMsg = '核销成功'; ui.verifyOk = true;
+    render();
+    toast('核销成功');
+  } catch (e) {
+    ui.verifyMsg = e.message; ui.verifyOk = false;
+    render();
+    toast(e.message);
+  }
 }
 
-function exportCsv(bid) {
-  var b = batch(bid), rows = [];
-  rows.push(['订单号', '取货码', '姓名', '手机号', '商品明细', '件数', '金额', '取货方式', '自提点/地址', '状态', '下单时间', '核销时间', '取消原因']);
-  ordersOf(bid).sort(function (a, c) { return a.createdAt - c.createdAt; }).forEach(function (o) {
-    rows.push([
-      o.id, o.code, o.name, o.phone,
-      o.items.map(function (i) { return i.name + '×' + i.qty; }).join(' / '),
-      o.items.reduce(function (a, i) { return a + i.qty; }, 0),
-      o.amount.toFixed(2),
-      o.mode === 'delivery' ? '配送' : '自提',
-      o.mode === 'delivery' ? o.address : ((b.points.filter(function (p) { return p.id === o.pointId; })[0] || {}).name || ''),
-      statusMeta(o).t,
-      dtFull(o.createdAt), o.pickedAt ? dtFull(o.pickedAt) : '', o.cancelReason || ''
-    ]);
-  });
-  var csv = rows.map(function (r) {
-    return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(',');
-  }).join('\r\n');
-  var blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
-  var a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = '鲜到订单_' + b.title.replace(/[ ·]/g, '_') + '.csv';
-  document.body.appendChild(a); a.click(); document.body.removeChild(a);
-  setTimeout(function () { URL.revokeObjectURL(a.href); }, 3000);
-  toast('已导出 ' + ordersOf(bid).length + ' 笔订单');
+async function doVerifyByCode(code) {
+  code = String(code || '').trim();
+  if (!/^\d{6}$/.test(code)) { ui.verifyMsg = '请输入 6 位数字取货码'; ui.verifyOk = false; render(); return; }
+  try {
+    await api('/api/verify-by-code', { method: 'POST', body: { code: code } });
+    ui.verifyMsg = '核销成功 · 取货码 ' + code; ui.verifyOk = true; ui.verifyCode = '';
+    render();
+    toast('核销成功');
+  } catch (e) {
+    ui.verifyMsg = e.message; ui.verifyOk = false;
+    render();
+    toast(e.message);
+  }
 }
 
-/* 事件 */
-document.addEventListener('click', function (e) {
+async function saveBatch() {
+  var b = leaderBatch();
+  var title = $$b('title'), cutoff = $$b('cutoffAt'), arrive = $$b('arriveAt');
+  if (!title || !cutoff || !arrive) { toast('请填写完整的批次信息'); return; }
+  try {
+    await api('/api/batches/' + b.id, {
+      method: 'PATCH',
+      body: {
+        title: title,
+        cutoffAt: new Date(cutoff).getTime(),
+        arriveAt: new Date(arrive).getTime(),
+        threshold: Math.max(0, Number($$b('threshold')) || 0),
+        deliveryFee: Math.max(0, Number($$b('deliveryFee')) || 0),
+        points: b.points
+      }
+    });
+    render();
+    toast('批次设置已保存');
+  } catch (e) { toast(e.message); }
+}
+
+async function closeBatch() {
+  var b = leaderBatch();
+  if (!confirm('立即截单后学生无法再下单，确认？')) return;
+  try {
+    await api('/api/batches/' + b.id + '/close', { method: 'POST', body: {} });
+    render();
+    toast('已截单');
+  } catch (e) { toast(e.message); }
+}
+
+async function saveProduct() {
+  var d = ui.pdraft;
+  if (!String(d.name || '').trim()) { toast('请填写商品名称'); return; }
+  if (!(Number(d.price) > 0)) { toast('请填写正确的单价'); return; }
+  try {
+    if (d.id) {
+      await api('/api/products/' + d.id, {
+        method: 'PATCH',
+        body: { name: d.name, spec: d.spec, price: Number(d.price), stock: Number(d.stock), limit: Number(d.limit), origin: d.origin, desc: d.desc, emoji: d.emoji }
+      });
+    } else {
+      await api('/api/products', {
+        method: 'POST',
+        body: { batchId: leaderBatch().id, name: d.name, spec: d.spec, price: Number(d.price), stock: Number(d.stock), limit: Number(d.limit), origin: d.origin, desc: d.desc, emoji: d.emoji, unit: '份' }
+      });
+    }
+    ui.modal = null;
+    render();
+    toast('已保存');
+  } catch (e) { toast(e.message); }
+}
+
+async function deleteProduct(id) {
+  if (!confirm('确认删除该商品？已有订单不受影响。')) return;
+  try {
+    await api('/api/products/' + id, { method: 'DELETE' });
+    ui.modal = null;
+    render();
+    toast('已删除');
+  } catch (e) { toast(e.message); }
+}
+
+async function newBatch() {
+  try {
+    var data = await api('/api/batches', { method: 'POST', body: { from: leaderBatch().id } });
+    ui.ledger = data.batchId;
+    render();
+    toast('已创建新批次，请调整截单时间与商品');
+  } catch (e) { toast(e.message); }
+}
+
+async function decideAfterSale(orderId, approve) {
+  var o = order(orderId);
+  if (!o || !o.afterSale) { toast('售后单不存在'); return; }
+  try {
+    await api('/api/aftersales/' + o.afterSale.id + '/decision', { method: 'POST', body: { approve: approve } });
+    render();
+    toast(approve ? '已同意退款' : '已驳回');
+  } catch (e) { toast(e.message); }
+}
+
+async function exportCsv(bid) {
+  try {
+    var res = await fetch('/api/export?batch=' + encodeURIComponent(bid), {
+      headers: { authorization: 'Bearer ' + TOKEN }
+    });
+    if (!res.ok) {
+      var p = await res.json().catch(function () { return null; });
+      throw apiError((p && p.error && p.error.message) || '导出失败');
+    }
+    var blob = await res.blob();
+    var b = batch(bid);
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '鲜到订单_' + (b ? b.title.replace(/[ ·]/g, '_') : bid) + '.csv';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 3000);
+    toast('已导出 ' + ordersOf(bid).length + ' 笔订单');
+  } catch (e) { toast(e.message); }
+}
+
+function $$b(k) {
+  var el = document.querySelector('[data-bfield="' + k + '"]');
+  return el ? el.value : '';
+}
+
+/* 购物车：本机操作，提交时由服务端复核 */
+function addCart(pid, qty) {
+  var p = product(pid), b = batch(p.batchId);
+  if (!b || b.status !== 'open') { toast('本期已截单'); return false; }
+  var c = cartOf();
+  var inCart = c[pid] || 0;
+  var used = usedQty(me().id, pid);
+  if (used + inCart + qty > p.limit) { toast('每人限购 ' + p.limit + ' ' + p.unit + '，你已买 ' + used + ' ' + p.unit); return false; }
+  if (inCart + qty > p.stock) { toast('库存不足，仅剩 ' + p.stock + ' ' + p.unit); return false; }
+  c[pid] = inCart + qty;
+  saveCart(c);
+  toast('已加入购物车');
+  return true;
+}
+
+function setCart(pid, qty) {
+  var p = product(pid);
+  var c = cartOf();
+  if (qty <= 0) { delete c[pid]; saveCart(c); return; }
+  if (usedQty(me().id, pid) + qty > p.limit) { toast('每人限购 ' + p.limit + ' ' + p.unit); return; }
+  if (qty > p.stock) { toast('库存不足，仅剩 ' + p.stock + ' ' + p.unit); return; }
+  c[pid] = qty; saveCart(c);
+}
+
+async function quickLogin(phone, name) {
+  try {
+    ui.authErr = '';
+    await login(phone, name);
+    ui.modal = null;
+    location.hash = me().role === 'leader' ? '#/leader' : '#/home';
+    render();
+    toast('已进入' + (me().role === 'leader' ? '团长端' : '学生端'));
+  } catch (e) {
+    ui.authErr = e.message;
+    renderLogin();
+  }
+}
+
+async function doLogin() {
+  var phoneEl = $('#login-phone'), nameEl = $('#login-name');
+  var phone = phoneEl ? phoneEl.value.trim() : '';
+  var name = nameEl ? nameEl.value.trim() : '';
+  ui.loginPhone = phone; ui.loginName = name;
+  if (!isValidPhone(phone)) { ui.authErr = '请输入正确的 11 位手机号'; renderLogin(); return; }
+  try {
+    ui.authErr = '';
+    await login(phone, name);
+    ui.loginPhone = ''; ui.loginName = '';
+    location.hash = me().role === 'leader' ? '#/leader' : '#/home';
+    render();
+    toast('欢迎，' + me().name);
+  } catch (e) {
+    ui.authErr = e.message;
+    renderLogin();
+  }
+}
+
+async function doLogout() {
+  await logout();
+  ui.modal = null;
+  location.hash = '';
+  renderLogin();
+  toast('已退出登录');
+}
+
+/* ===== 4. 事件 ===== */
+document.addEventListener('click', async function (e) {
   var el = e.target.closest('[data-act]');
   if (!el) return;
   var act = el.getAttribute('data-act');
@@ -428,88 +608,60 @@ document.addEventListener('click', function (e) {
   switch (act) {
     case 'go': go(el.getAttribute('data-to')); break;
     case 'back': history.length > 1 ? history.back() : go('home'); break;
-    case 'switch-role': ui.modal = { type: 'role' }; renderModal(); break;
-    case 'set-role':
-      DB.session = id; save(); ui.modal = null;
-      location.hash = id === 'u_lead' ? '#/leader' : '#/home';
-      render();
-      toast(id === 'u_lead' ? '已切换到团长端' : '已切换到学生端');
+    case 'open-account':
+    case 'switch-role': ui.modal = { type: 'account' }; renderModal(); break;
+    case 'logout': await doLogout(); break;
+    case 'quick-login': {
+      var parts = String(id || '').split('|');
+      await quickLogin(parts[0], parts[1] || '');
       break;
+    }
+    case 'do-login': await doLogin(); break;
     case 'close-modal': ui.modal = null; renderModal(); break;
     case 'open-product': ui.qty = 1; ui.modal = { type: 'product', id: id }; renderModal(); break;
     case 'q-plus': ui.qty = (ui.qty || 1) + 1; renderModal(); break;
     case 'q-minus': ui.qty = Math.max(1, (ui.qty || 1) - 1); renderModal(); break;
     case 'quick-add': if (addCart(id, 1)) render(); break;
     case 'add-cart': {
-      var p = product(id), q = ui.qty || 1;
+      var q = ui.qty || 1;
       if (addCart(id, q)) { ui.modal = null; renderModal(); render(); }
       break;
     }
     case 'open-cart': ui.modal = { type: 'cart' }; renderModal(); break;
-    case 'cart-plus': setCart(id, (cartOf(me().id)[id] || 0) + 1); renderModal(); render(); break;
-    case 'cart-minus': setCart(id, (cartOf(me().id)[id] || 0) - 1); renderModal(); render(); break;
-    case 'cart-del': delete cartOf(me().id)[id]; save(); renderModal(); render(); break;
+    case 'cart-plus': setCart(id, (cartOf()[id] || 0) + 1); renderModal(); render(); break;
+    case 'cart-minus': setCart(id, (cartOf()[id] || 0) - 1); renderModal(); render(); break;
+    case 'cart-del': { var c1 = cartOf(); delete c1[id]; saveCart(c1); renderModal(); render(); break; }
     case 'go-checkout': go('checkout'); break;
     case 'add-point':
       b.points.push({ id: uid('pt_'), name: '新自提点', desc: '位置说明' });
-      save(); render(); break;
+      render(); break;
     case 'del-point':
-      b.points = b.points.filter(function (p) { return p.id !== id; }); save(); render(); break;
-    case 'save-batch':
-      var t = $$b('title'), c = $$b('cutoffAt'), a2 = $$b('arriveAt');
-      if (!t || !c || !a2) { toast('请填写完整的批次信息'); break; }
-      var cut = new Date(c).getTime(), arr = new Date(a2).getTime();
-      if (!(arr > cut)) { toast('到货时间需要晚于截单时间'); break; }
-      b.title = t; b.cutoffAt = cut; b.arriveAt = arr;
-      b.threshold = Math.max(0, Number($$b('threshold')) || 0);
-      b.deliveryFee = Math.max(0, Number($$b('deliveryFee')) || 0);
-      log('更新批次设置', b.title);
-      save(); render(); toast('批次设置已保存'); break;
-    case 'close-batch':
-      if (!confirm('立即截单后学生无法再下单，确认？')) break;
-      b.status = 'closed'; b.closedAt = Date.now();
-      pushMsg(b.leaderId, 'cutoff', '已手动截单', b.title + ' 已关闭下单入口。');
-      log('手动截单', b.title); save(); render(); toast('已截单'); break;
-    case 'new-batch': duplicateBatch(leaderBatch()); break;
+      b.points = b.points.filter(function (p) { return p.id !== id; });
+      render(); break;
+    case 'save-batch': await saveBatch(); break;
+    case 'close-batch': await closeBatch(); break;
+    case 'new-batch': await newBatch(); break;
     case 'new-product':
-      ui.pdraft = { batchId: b.id, name: '', spec: '5 斤装', price: 19.9, stock: 20, limit: 2, unit: '份', emoji: '🍎', c1: '#fff0ea', c2: '#ffcdb8', origin: '广西', desc: '' };
+      ui.pdraft = { batchId: b.id, name: '', spec: '5 斤装', price: 19.9, stock: 20, limit: 2, unit: '份', emoji: '🍎', origin: '广西', desc: '' };
       ui.modal = { type: 'productEdit' }; renderModal(); break;
     case 'edit-product': {
       var pp = product(id);
       ui.pdraft = JSON.parse(JSON.stringify(pp));
       ui.modal = { type: 'productEdit' }; renderModal(); break;
     }
-    case 'save-product': saveProduct(); break;
-    case 'del-product':
-      if (!confirm('确认删除该商品？已有订单不受影响。')) break;
-      DB.products = DB.products.filter(function (p2) { return p2.id !== id; });
-      ui.modal = null; save(); render(); toast('已删除'); break;
+    case 'save-product': await saveProduct(); break;
+    case 'del-product': await deleteProduct(id); break;
     case 'lf': ui.lf = id; render(); break;
     case 'verify': {
-      var code = ($('#verify-input') || {}).value || ui.verifyCode || '';
-      code = String(code).trim();
-      if (!/^\d{6}$/.test(code)) { ui.verifyMsg = '请输入 6 位数字取货码'; ui.verifyOk = false; render(); break; }
-      var found = ordersOf(leaderBatch().id).filter(function (o) { return o.code === code; })[0];
-      if (!found) { ui.verifyMsg = '本期没有找到取货码 ' + code; ui.verifyOk = false; render(); break; }
-      doVerify(found.id); break;
+      var input = $('#verify-input');
+      await doVerifyByCode(input ? input.value : '');
+      break;
     }
-    case 'verify-one': doVerify(id); break;
+    case 'verify-one': await doVerify(id); break;
     case 'open-order-admin': ui.modal = { type: 'orderAdmin', id: id }; renderModal(); break;
-    case 'as-approve': {
-      var oa = order(id);
-      oa.status = 'refunded'; oa.afterSale.status = 'approved'; oa.afterSale.reply = '团长已核实，' + money2(oa.amount) + ' 原路退回'; oa.afterSale.resolvedAt = Date.now();
-      pushMsg(oa.userId, 'aftersale', '售后已通过', '订单 ' + oa.code + ' 的售后已通过，' + money2(oa.amount) + ' 将原路退回。');
-      log('售后同意退款', oa.code + ' · ' + money2(oa.amount));
-      save(); render(); toast('已同意退款'); break;
-    }
-    case 'as-reject': {
-      var ob = order(id);
-      ob.afterSale.status = 'rejected'; ob.afterSale.reply = '不符合售后条件，已与同学沟通'; ob.afterSale.resolvedAt = Date.now();
-      pushMsg(ob.userId, 'aftersale', '售后未通过', '订单 ' + ob.code + ' 的售后未通过，如有疑问请联系团长。');
-      log('售后驳回', ob.code);
-      save(); render(); toast('已驳回'); break;
-    }
-    case 'export': exportCsv(id || b.id); break;
+    case 'as-approve': await decideAfterSale(id, true); break;
+    case 'as-reject': await decideAfterSale(id, false); break;
+    case 'export': await exportCsv(id || b.id); break;
     case 'view-batch': ui.ledger = id; go('leader/orders'); break;
     case 'order-tab': ui.orderTab = id; render(); break;
     case 'open-order': ui.modal = null; location.hash = '#/order/' + id; render(); break;
@@ -520,16 +672,23 @@ document.addEventListener('click', function (e) {
     case 'pick-reason':
       ui.cancelReason = ['行程变动，无法按时取货', '临时有事，改天再买', '拍错了 / 想换其他商品', '其他原因'][Number(id)];
       renderModal(); break;
-    case 'do-cancel': doCancel(id); break;
+    case 'do-cancel': await doCancel(id); break;
     case 'ask-aftersale': ui.modal = { type: 'aftersale', id: id }; ui.asType = '坏果'; ui.asDesc = ''; renderModal(); break;
     case 'as-type': ui.asType = id; renderModal(); break;
-    case 'do-aftersale': doAfterSale(id); break;
-    case 'pay-start': validateAndPay(); break;
-    case 'pay-confirm': createOrder(); break;
+    case 'do-aftersale': await doAfterSale(id); break;
+    case 'pay-start': if (validateAndPay()) { ui.modal = { type: 'pay' }; renderModal(); } break;
+    case 'pay-confirm': await placeOrder(); break;
     case 'set-mode': ui.form.mode = id; ui.form.err = {}; render(); break;
     case 'set-point': ui.form.pointId = id; ui.form.err = {}; render(); break;
     case 'reset-demo':
-      if (confirm('将清空本机演示数据并恢复初始状态，确认？')) resetDemo();
+      if (confirm('将清空全部演示数据并恢复初始状态（所有账号生效），确认？')) {
+        try {
+          await api('/api/demo-reset', { method: 'POST', body: {} });
+          toast('已重置');
+          location.hash = '#/leader';
+          await doLogout();
+        } catch (err) { toast(err.message); }
+      }
       break;
   }
 });
@@ -543,99 +702,32 @@ document.addEventListener('input', function (e) {
     else if (ui.form) { ui.form[k] = el.value; if (ui.form.err && ui.form.err[k]) { ui.form.err[k] = ''; } }
     return;
   }
-  if (el.hasAttribute('data-bind-q')) { ui.q = el.value; clearTimeout(window.__qT); window.__qT = setTimeout(function () { var v = el.value; render(); setTimeout(function () { var i2 = $('[data-bind-q]'); if (i2) { i2.value = v; i2.focus(); } }, 0); }, 380); return; }
+  if (el.hasAttribute('data-bind-q')) {
+    ui.q = el.value;
+    clearTimeout(window.__qT);
+    window.__qT = setTimeout(function () {
+      var v = el.value;
+      render();
+      setTimeout(function () { var i2 = $('[data-bind-q]'); if (i2) { i2.value = v; i2.focus(); } }, 0);
+    }, 380);
+    return;
+  }
   if (el.id === 'verify-input') { ui.verifyCode = el.value; return; }
   if (el.hasAttribute('data-bfield')) {
     var f = el.getAttribute('data-bfield'), bb = leaderBatch();
     if (f === 'threshold' || f === 'deliveryFee') bb[f] = Math.max(0, Number(el.value) || 0);
     else if (f === 'cutoffAt' || f === 'arriveAt') { var t2 = new Date(el.value).getTime(); if (t2) bb[f] = t2; }
     else bb[f] = el.value;
-    save(); return;
+    return;
   }
   if (el.hasAttribute('data-pt')) {
     var bid = leaderBatch().id;
     var pt = batch(bid).points.filter(function (p3) { return p3.id === el.getAttribute('data-pt'); })[0];
-    if (pt) { pt[el.getAttribute('data-pf')] = el.value; save(); }
+    if (pt) pt[el.getAttribute('data-pf')] = el.value;
     return;
   }
   if (el.hasAttribute('data-pd')) { ui.pdraft[el.getAttribute('data-pd')] = el.value; return; }
 });
-
-function $$b(k) {
-  var el2 = document.querySelector('[data-bfield="' + k + '"]');
-  return el2 ? el2.value : '';
-}
-
-function addCart(pid, qty) {
-  var p = product(pid), b = batch(p.batchId);
-  if (!b || b.status !== 'open') { toast('本期已截单'); return false; }
-  var inCart = cartOf(me().id)[pid] || 0;
-  var used = usedQty(me().id, pid);
-  if (used + inCart + qty > p.limit) { toast('每人限购 ' + p.limit + ' ' + p.unit + '，你已买 ' + used + ' ' + p.unit); return false; }
-  if (inCart + qty > p.stock) { toast('库存不足，仅剩 ' + p.stock + ' ' + p.unit); return false; }
-  cartOf(me().id)[pid] = inCart + qty;
-  save();
-  toast('已加入购物车');
-  return true;
-}
-
-function setCart(pid, qty) {
-  var p = product(pid);
-  var inCart = cartOf(me().id)[pid] || 0;
-  if (qty <= 0) { delete cartOf(me().id)[pid]; save(); return; }
-  if (usedQty(me().id, pid) + qty > p.limit) { toast('每人限购 ' + p.limit + ' ' + p.unit); return; }
-  if (qty > p.stock) { toast('库存不足，仅剩 ' + p.stock + ' ' + p.unit); return; }
-  cartOf(me().id)[pid] = qty; save();
-}
-
-function saveProduct() {
-  var d = ui.pdraft;
-  if (!String(d.name || '').trim()) { toast('请填写商品名称'); return; }
-  if (!(Number(d.price) > 0)) { toast('请填写正确的单价'); return; }
-  var stock = Math.max(0, Math.floor(Number(d.stock) || 0));
-  var limit = Math.max(1, Math.floor(Number(d.limit) || 1));
-  if (d.id) {
-    var p = product(d.id);
-    p.name = d.name; p.spec = d.spec; p.price = Number(d.price); p.stock = stock; p.limit = limit;
-    p.origin = d.origin; p.desc = d.desc; p.emoji = d.emoji || '🍎';
-    log('编辑商品', p.name + ' · ' + money(p.price));
-  } else {
-    DB.products.push({
-      id: uid('p_'), batchId: currentBatch().id, name: d.name, spec: d.spec,
-      price: Number(d.price), stock: stock, limit: limit, unit: '份',
-      emoji: d.emoji || '🍎', c1: '#fff2dd', c2: '#ffd9a4', origin: d.origin, desc: d.desc, tag: ''
-    });
-    log('新增商品', d.name);
-  }
-  ui.modal = null; save(); render(); toast('已保存');
-}
-
-function duplicateBatch(b) {
-  var nth = DB.batches.length + 1;
-  var nb = {
-    id: uid('b_'), title: '周五鲜果团 · 第 ' + nth + ' 期', leaderId: b.leaderId, status: 'open',
-    createdAt: Date.now(), cutoffAt: Date.now() + 3 * D, arriveAt: Date.now() + 5 * D,
-    threshold: b.threshold, deliveryFee: b.deliveryFee, note: b.note,
-    points: JSON.parse(JSON.stringify(b.points))
-  };
-  DB.batches.unshift(nb);
-  productsOf(b.id).slice(0, 4).forEach(function (p) {
-    var np = JSON.parse(JSON.stringify(p));
-    np.id = uid('p_'); np.batchId = nb.id; np.stock = Math.max(10, p.stock); np.tag = '';
-    DB.products.push(np);
-  });
-  log('复制开新团', nb.title);
-  save(); ui.ledger = nb.id; render(); toast('已创建新批次，请调整截单时间与商品');
-}
-
-// 倒计时刷新
-setInterval(function () {
-  var nodes = document.querySelectorAll('[data-cd]');
-  for (var i = 0; i < nodes.length; i++) {
-    nodes[i].textContent = cdText(Number(nodes[i].getAttribute('data-cd')));
-  }
-  if (checkCutoff()) render();
-}, 1000);
 
 window.addEventListener('hashchange', function () {
   var r = parseRoute();
@@ -644,7 +736,33 @@ window.addEventListener('hashchange', function () {
   render();
 });
 
-// 启动
-if (!location.hash) location.hash = me().role === 'leader' ? '#/leader' : '#/home';
-checkCutoff();
-render();
+/* 倒计时 + 服务端轮询（多人共享的关键：别人下的单会自动出现在你的看板上） */
+setInterval(function () {
+  var nodes = document.querySelectorAll('[data-cd]');
+  for (var i = 0; i < nodes.length; i++) {
+    nodes[i].textContent = cdText(Number(nodes[i].getAttribute('data-cd')));
+  }
+}, 1000);
+
+setInterval(async function () {
+  if (!hasToken() || document.hidden || ui.modal) return;
+  var active = document.activeElement;
+  if (active && /^(INPUT|TEXTAREA)$/.test(active.tagName)) return;
+  try {
+    await refresh();
+    render();
+  } catch (e) { /* 网络抖动忽略 */ }
+}, 5000);
+
+/* 启动 */
+(async function boot() {
+  if (!hasToken()) { renderLogin(); return; }
+  try {
+    await refresh();
+  } catch (e) {
+    if (!hasToken()) { renderLogin(); return; }
+    toast(e.message);
+  }
+  if (!location.hash) location.hash = me().role === 'leader' ? '#/leader' : '#/home';
+  render();
+})();
