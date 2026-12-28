@@ -549,8 +549,18 @@ function serveStatic(req, res, url) {
   });
 }
 
+/* 允许静态托管（GitHub Pages / doubao.link）跨域调用本服务 */
+function setCors(res) {
+  res.setHeader('access-control-allow-origin', '*');
+  res.setHeader('access-control-allow-headers', 'content-type,authorization');
+  res.setHeader('access-control-allow-methods', 'GET,POST,PATCH,DELETE,OPTIONS');
+  res.setHeader('access-control-max-age', '86400');
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  setCors(res);
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   try {
     const handled = await route(req, res, url);
     if (handled !== null) return;
