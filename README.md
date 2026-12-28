@@ -1,10 +1,11 @@
 # 鲜到 · 校园水果团购
 
-> 宿舍楼下，鲜果直达。一个替代「微信群接龙卖水果」的水果预售团购网站。
+> 宿舍楼下，鲜果直达。一个替代「微信群接龙卖水果」的水果预售团购网站 —— **自带后端**，多人共用一份数据。
 
-**在线体验**：https://4mu93y7zvtnkh.doubao.link/app/app_17muxh8h6dq  ·  **仓库**：https://github.com/CHJ0010/xiandao
+**仓库**：https://github.com/CHJ0010/xiandao
+**静态演示**（仅供看界面，数据存本浏览器）：https://4mu93y7zvtnkh.doubao.link/app/app_17muxh8h6dq
 
-![status](https://img.shields.io/badge/status-MVP%20原型-1f8a5b) ![stack](https://img.shields.io/badge/stack-原生%20HTML%2FCSS%2FJS-f0a500) ![license](https://img.shields.io/badge/license-MIT-blue)
+![status](https://img.shields.io/badge/status/MVP-1f8a5b) ![node](https://img.shields.io/badge/node-%E2%89%A522.5-3bb47a) ![deps](https://img.shields.io/badge/dependencies-0-f0a500) ![license](https://img.shields.io/badge/license-MIT-blue)
 
 ## 为什么做「鲜到」
 
@@ -24,6 +25,57 @@
 - 学生：查看当期在售水果、价格、剩余库存与取货安排，下单支付，凭 6 位取货码自提。
 - 系统：到点自动截单防超采，下单时做库存 / 限购 / 时效 / 手机号多维校验，从源头减少错单、漏单、超卖。
 
+## 快速开始（后端版）
+
+需要 **Node ≥ 22.5**（用到内置 `node:sqlite`，无需任何第三方依赖）。
+
+```bash
+node server/index.js          # 或 npm start
+# → 鲜到 server → http://localhost:8787
+```
+
+浏览器打开 `http://localhost:8787`，用手机号进入：
+
+| 角色 | 手机号 | 姓名 | 说明 |
+| --- | --- | --- | --- |
+| 团长 | 13800000001 | 苏晴 | 开团、核销、售后、导出、看板 |
+| 学生 | 13800000002 | 林小满 | 下单、取货码、取消、售后 |
+| 学生 | 13800000003 | 张一诺 | 已有一笔待核销订单 |
+
+**验证「多人共享」**：手机 A 打开链接登录林小满，手机 B / 另一台电脑 / 无痕窗口登录张一诺，各自下单；再到团长端（苏晴）刷新或等待 5 秒自动轮询，两个人的订单、扣减后的库存、销售额都在同一份数据里。
+
+首次启动自动建表并写入演示数据（第 12 期团购、8 个商品、5 笔历史订单）。数据落在 `server/data/xiandao.db`。
+
+### 环境变量
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `PORT` | `8787` | 监听端口 |
+| `DATA_DIR` | `server/data` | SQLite 文件所在目录，容器里建议挂载持久卷 |
+| `ALLOW_RESET` | `true` | 是否允许团长调用「重置演示数据」；生产环境设 `false` |
+
+### 接口回归测试
+
+```bash
+node tests/api.test.mjs
+```
+
+自带独立临时数据目录，跑完即清理，覆盖 **35 项断言**：登录与鉴权（401/403）、双用户下单后库存与订单数变化、限购校验、10 人并发抢 9 件库存（9 成功 1 失败、库存精确归零）、取消回补库存与次数、取货码核销与重复核销拦截、售后提交 → 团长同意 → 退款、CSV 导出、开团与改价权限。
+
+## 部署
+
+**Docker**
+
+```bash
+docker build -t xiandao .
+docker run -p 8080:8080 -v xiandao-data:/data xiandao
+# → http://localhost:8080
+```
+
+**Render / Railway**：仓库根目录已带 `render.yaml`（Docker 运行时、健康检查 `/api/health`），在 Render 里选 *New → Blueprint* 指向本仓库即可。免费实例磁盘是临时的，休眠后会回到种子数据；要长期保留需挂持久磁盘。
+
+**自己的服务器**：`git clone` 后 `node server/index.js`，配 systemd 或 `pm2 start server/index.js --name xiandao`，前面套 Nginx 反代即可；记得 `DATA_DIR` 指到持久目录、`ALLOW_RESET=false`。
+
 ## 功能一览
 
 **学生端**
@@ -36,7 +88,7 @@
 - 取消订单：填写原因、原路退回、**每人累计 3 次**
 - 售后申请：坏果 / 缺件 / 重量不足，**取货后 24 小时内**
 - 消息通知：下单、到货、退款、售后结果
-- 团购规则说明、身份切换
+- 团购规则说明、账号切换
 
 **团长端**
 
@@ -49,45 +101,19 @@
 - 售后处理：同意退款 / 驳回
 - 历史团购归档：往期销售额、核销率、取消与售后，支持复盘导出
 
-## 快速体验
+## 核心业务规则（服务端强制）
 
-```bash
-# 方式一：直接打开（无需构建）
-open index.html          # macOS
-xdg-open index.html      # Linux
-start index.html         # Windows
-
-# 方式二：本地起一个静态服务（推荐，localStorage 行为更稳定）
-python3 -m http.server 8080
-# 浏览器访问 http://localhost:8080
-
-# 方式三：构建单文件版本
-python3 build.py         # 输出 dist/index.html
-```
-
-演示数据首次打开自动生成，保存在浏览器 localStorage；右上角「学生 / 团长」可一键切换身份，「我的 → 重置演示数据」可恢复初始状态。
-
-**3 分钟演示脚本**
-
-1. 学生端首页看截单倒计时 → 点「赣南脐橙」加入购物车 → 去结算 → 微信支付 → 拿到取货码。
-2. 切到团长端「订单核销」→ 输入刚才的取货码 → 核销成功，学生端订单变为「已完成」。
-3. 学生端「我的 → 团购规则」看规则；对已取货订单点「申请售后」提交坏果。
-4. 团长端「售后」→ 同意退款 → 学生端收到通知，订单标记「已退款」。
-5. 团长端「概览」看核销率、取消率、售后率与效率对比。
-
-## 核心业务规则
-
-| 规则 | 说明 |
-| --- | --- |
-| 截单 | 到达 `cutoffAt` 系统自动把批次置为「已截单」，学生端同步关闭下单入口 |
-| 库存 | 支付成功即扣减库存，取消 / 退款时归还；库存不足无法提交 |
-| 限购 | 每人每商品限购 N 份，按「已支付未取消数量 + 购物车数量」校验 |
-| 支付 | 统一先付款，未支付订单不占库存；支付成功才生成取货码 |
-| 配送 | 商品金额 ≥ 配送门槛（默认 ¥88）才可选择送货上门，否则只能自提 |
-| 取货 | 自提出示 6 位取货码，团长核销后订单完成；配送同样凭码核验 |
-| 取消 | 未取货前可取消，需填写原因，款项原路退回；每人累计 3 次 |
-| 售后 | 取货后 24 小时内可提交坏果 / 缺件 / 重量不足，团长核实后退款或补发 |
-| 隐私 | 手机号仅用于到货提醒与核销，团长端列表默认脱敏，关键操作写日志 |
+| 规则 | 说明 | 落点 |
+| --- | --- | --- |
+| 截单 | 到达 `cutoffAt` 批次自动置为「已截单」，下单入口关闭 | 定时任务 + 下单前二次校验 |
+| 库存 | 支付成功才扣减，取消 / 退款归还 | `UPDATE ... WHERE stock >= ?` 原子扣减 |
+| 限购 | 每人每商品限购 N 份 | 按「已支付未取消数量 + 本单数量」在事务内校验 |
+| 支付 | 统一先付款，未支付不占库存 | 订单与扣库存同一事务 |
+| 配送 | 商品金额 ≥ 门槛（默认 ¥88）才能送货上门 | 服务端重算金额后判定 |
+| 取货 | 6 位取货码，批次内唯一，团长核销后完成 | 唯一索引 `uq_code_batch` |
+| 取消 | 未取货前可取消，原路退回，每人 3 次 | `cancel_used < 3` 校验 + 库存回补 |
+| 售后 | 取货后 24 小时内提交，团长核实退款或补发 | 时间窗口 + 重复提交拦截 |
+| 隐私 | 手机号仅用于提醒与核销，关键操作写日志 | 列表脱敏 + `logs` 表 |
 
 ## 目录结构
 
@@ -96,22 +122,53 @@ python3 build.py         # 输出 dist/index.html
 ├── index.html            # 页面入口（壳，按顺序加载 assets 下三个 js）
 ├── assets/
 │   ├── style.css         # 设计系统与全部样式
-│   ├── data.js           # 工具函数、种子数据、状态持久化、业务规则
-│   ├── views.js          # 通用片段、学生端视图、团长端视图
-│   └── app.js            # 弹层、路由渲染、事件委托、启动
-├── build.py              # 内联打包为 dist/index.html
-├── docs/
-│   └── PRD.md            # 产品需求文档（角色、流程、规则、指标、路线图）
+│   ├── login.css         # 登录页样式
+│   ├── data.js           # 工具函数、API 客户端、只读快照与业务规则
+│   ├── views.js          # 通用片段、学生端视图、团长端视图（纯函数）
+│   └── app.js            # 登录、弹层、路由渲染、事件委托、轮询
+├── server/
+│   ├── db.js             # 建表、种子数据、事务、自动截单、消息与日志
+│   └── index.js          # 零依赖 HTTP 服务：REST API + 静态托管
+├── tests/
+│   └── api.test.mjs      # 接口回归（35 项断言，独立临时库）
+├── docs/PRD.md           # 产品需求文档
+├── build.py              # 内联打包为单文件（静态预览用）
+├── Dockerfile / render.yaml / package.json
 ├── LICENSE
-└── dist/                 # 构建产物（gitignore，用于静态托管）
+└── dist/                 # 构建产物（gitignore）
 ```
+
+## API 一览
+
+统一响应 `{ ok: true, data }` / `{ ok: false, error: { code, message } }`，除 `health` / `login` 外都需要 `Authorization: Bearer <token>`。
+
+| 方法 | 路径 | 角色 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/health` | — | 健康检查 |
+| POST | `/api/login` | — | 手机号 + 姓名登录；未知手机号自动注册学生 |
+| POST | `/api/logout` | 登录 | 注销当前 token |
+| GET | `/api/state` | 登录 | 全量快照（批次/商品/订单/消息/指标） |
+| POST | `/api/orders` | 学生 | 下单（事务内校验截单、限购、库存、金额、取货码） |
+| POST | `/api/orders/:id/cancel` | 学生 | 取消并回补库存（≤3 次） |
+| POST | `/api/orders/:id/aftersale` | 学生 | 提交售后（24h 内、仅一次） |
+| POST | `/api/orders/:id/verify` | 团长 | 按订单核销 |
+| POST | `/api/verify-by-code` | 团长 | 按 6 位取货码核销 |
+| POST | `/api/aftersales/:id/decision` | 团长 | 同意退款 / 驳回 |
+| PATCH | `/api/batches/:id` | 团长 | 改批次时间、门槛、自提点 |
+| POST | `/api/batches/:id/close` | 团长 | 立即截单 |
+| POST | `/api/batches` | 团长 | 复制上一期开新团（带商品） |
+| POST/PATCH/DELETE | `/api/products`、`/api/products/:id` | 团长 | 商品增改删 |
+| POST | `/api/messages/read` | 登录 | 标记消息已读 |
+| GET | `/api/export?batch=` | 团长 | 导出该批次订单 CSV（带 BOM，Excel 直开） |
+| POST | `/api/demo-reset` | 团长 | 重置演示数据（`ALLOW_RESET=false` 时关闭） |
 
 ## 技术说明
 
-- 原生 HTML / CSS / JavaScript，零依赖、零构建即可运行；`python3 build.py` 产出的单文件版约 120 KB，可直接托管。
-- 代码分三层：`data.js`（`DB` 状态、`localStorage` 持久化、`seed()` 演示数据与业务规则）、`views.js`（纯函数视图）、`app.js`（事件与路由）。
-- 视图为「状态 → 字符串模板 → 重渲染」，事件用 `data-act` 委托，便于迁移到任意框架或替换为服务端接口。
-- 生产化路径见 [docs/PRD.md](docs/PRD.md#9-技术方案)：把 `DB` 读写替换为 REST API，支付接微信 JSAPI，消息接订阅消息。
+- **后端零依赖**：Node 22 内置 `node:http` + `node:sqlite`，一个进程同时提供静态页面与 API，部署时只有一个入口。
+- **并发安全**：下单在 `BEGIN IMMEDIATE` 事务里完成「校验 → 原子扣库存 → 写订单 → 生成批次内唯一取货码」，10 人并发抢 9 件库存不会超卖。
+- **前端三层**：`data.js` 只保存服务端快照与本地购物车，所有写操作走 `api()`；`views.js` 仍是纯函数视图；`app.js` 负责登录、弹层、事件与 5 秒轮询（别人下的单会自动出现在你的看板上）。
+- **身份**：手机号 + 姓名登录换 token，切换身份 = 换 token，权限（团长 / 学生）由服务端判定，越权一律 403。
+- `docs/PRD.md` 第 9 节写于原型阶段，当前实现以本文件「技术说明」与 `server/` 代码为准。
 
 ## 上线后的验证指标
 
@@ -128,8 +185,8 @@ python3 build.py         # 输出 dist/index.html
 
 - [x] P0 开团、商品管理、下单支付、订单导出、取货码核销
 - [x] P1 取消订单与次数控制、退款、售后通道、消息通知、历史归档
-- [ ] P2 微信快捷登录与订阅消息、团长多自提点库存分配、拼团/裂变、评价体系
-- [ ] P2 真实后端（订单幂等、库存行锁、支付回调对账）与团长结算报表
+- [x] P1 真实后端：REST API + SQLite 持久化、事务防超卖、服务端鉴权与业务校验
+- [ ] P2 微信快捷登录与订阅消息、支付回调对账、团长结算报表、多自提点库存分配、评价体系
 
 ## License
 
