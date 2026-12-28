@@ -1,0 +1,16 @@
+# Render.com 一键部署（Docker 运行时，免费套餐即可跑通）
+# 免费实例的磁盘是临时的：休眠/重部署会回到种子数据；要长期保存请挂持久磁盘（需付费套餐）
+services:
+  - type: web
+    name: xiandao
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: 8080
+      - key: DATA_DIR
+        value: /data
+      - key: ALLOW_RESET
+        value: "true"
