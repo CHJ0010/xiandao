@@ -185,7 +185,7 @@ function batch(id) { return DB.batches.filter(function (b) { return b.id === id;
 function product(id) { return DB.products.filter(function (p) { return p.id === id; })[0]; }
 function order(id) { return DB.orders.filter(function (o) { return o.id === id; })[0]; }
 function productsOf(bid) { return DB.products.filter(function (p) { return p.batchId === bid; }); }
-function ordersOf(bid) { return DB.orders.filter((o) => 0); }
+function ordersOf(bid) { return DB.orders.filter(function (o) { return o.batchId === bid; }); }
 function currentBatch() {
   var open = DB.batches.filter(function (b) { return b.status === 'open'; })
     .sort(function (a, b) { return a.cutoffAt - b.cutoffAt; })[0];
