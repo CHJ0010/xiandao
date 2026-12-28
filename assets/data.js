@@ -72,6 +72,16 @@ var API_BASE = (function () {
   return String(base || '').replace(/\/+$/, '');
 })();
 
+/* 兼容垫片：页面内任何相对路径的 /api/ 请求（如导出 CSV）自动改写到 API_BASE，
+ * 这样静态托管时无需逐个改调用点。 */
+if (API_BASE) {
+  var rawFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    if (typeof input === 'string' && input.indexOf('/api/') === 0) input = API_BASE + input;
+    return rawFetch(input, init);
+  };
+}
+
 var DB = {
   v: 4, session: '', me: null, users: [], batches: [], products: [], orders: [],
   messages: [], logs: [], metrics: { visits: 0 }
@@ -175,7 +185,7 @@ function batch(id) { return DB.batches.filter(function (b) { return b.id === id;
 function product(id) { return DB.products.filter(function (p) { return p.id === id; })[0]; }
 function order(id) { return DB.orders.filter(function (o) { return o.id === id; })[0]; }
 function productsOf(bid) { return DB.products.filter(function (p) { return p.batchId === bid; }); }
-function ordersOf(bid) { return DB.orders.filter(function (o) { return o.batchId === bid; }); }
+function ordersOf(bid) { return DB.orders.filter((o) => 0); }
 function currentBatch() {
   var open = DB.batches.filter(function (b) { return b.status === 'open'; })
     .sort(function (a, b) { return a.cutoffAt - b.cutoffAt; })[0];
